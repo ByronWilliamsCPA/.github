@@ -68,6 +68,39 @@ an immutable point tag; see `USAGE_EXAMPLES.md` for the pinning guidance.
 
 ### Added
 
+- `python-docs-build.yml`: new build-only reusable workflow for MkDocs
+  documentation. It runs the same build job as `python-docs.yml` (docstring
+  coverage, `mkdocs build --strict`, `documentation-site` artifact upload),
+  accepts the same inputs except `deploy-to-pages`, and exposes the detected
+  repo `state` as a `workflow_call` output. It exists because GitHub validates
+  every called job's permissions against the caller's grant at startup,
+  regardless of `if:`: `python-docs.yml`'s deploy job requests `pages: write`
+  and `id-token: write`, so build-only callers granting just `contents: read`
+  hit a zero-job `startup_failure` on every run. Deploying callers keep
+  `python-docs.yml` and grant `contents: read`, `pages: write`, and
+  `id-token: write`. `python-docs.yml` changes only by the
+  behaviour-preserving shell quoting listed under Fixed, shared with the new
+  file.
+  - **Migrating a build-only caller** takes three edits: change the `uses:`
+    file to `python-docs-build.yml`, delete `deploy-to-pages` from `with:`
+    (the new file does not declare it, and GitHub fails a call that passes an
+    undeclared input), and narrow the grant to `contents: read`.
+  - Build-only callers that currently grant `pages: write` and
+    `id-token: write` to `python-docs.yml` (for example family-logistics and
+    fragrance-rater) keep working, because over-granting is not a startup
+    failure, but should switch to `python-docs-build.yml` and narrow to
+    `contents: read`.
+- `scripts/check_docs_build_parity.py`, run by `self-test.yml`: fails when the
+  build job, build inputs, declared secrets, or workflow-level keys (`env`,
+  `defaults`, `concurrency`, `permissions`) in `python-docs-build.yml` drift
+  from `python-docs.yml`, and when `python-docs-build.yml` breaks its own
+  contract (a second job, a trigger other than `workflow_call`, a top-level
+  permission, a build job requesting anything but exactly `contents: read`, a
+  job-level `uses:`, or the `deploy-to-pages` input). Scalar types are
+  compared strictly (`true` is not `1`, and YAML 1.1 spellings such as `on`
+  or `yes` stay strings, as GitHub reads them). The check is advisory: no
+  self-test job is a required status check. Covered by
+  `tests/python/test_check_docs_build_parity.py`.
 - `python-container-revisit.yml`: new reusable workflow that holds container
   CVEs with no upstream fix to a revisit deadline. It scans at full scope on the
   weekly schedule and maintains one tracker issue where each unfixed CVE carries
@@ -105,6 +138,14 @@ an immutable point tag; see `USAGE_EXAMPLES.md` for the pinning guidance.
   The test step needs no secrets and also runs on fork PRs, where the scan
   itself is skipped; a failing test fails the job. The header comment claiming
   "no Python configuration required" is corrected.
+- `python-docs.yml` and `python-docs-build.yml`: shellcheck hygiene in the
+  build job's `run:` blocks, applied to both files in lockstep. Redirects to
+  `$GITHUB_OUTPUT` and `$GITHUB_STEP_SUMMARY` are quoted, the skip-notice
+  step groups its three summary lines into one `{ ...; } >>` redirect, and
+  `$NO_BUILD_FLAG` expands as `${NO_BUILD_FLAG:+"$NO_BUILD_FLAG"}`, which
+  passes `--no-build` when the `no-build` input is true and no argument at
+  all when it is false, exactly as the unquoted form did. Behaviour is
+  unchanged for callers, deploying ones included.
 - `python-container-security.yml`: the Trivy steps now pass a detected
   `.trivyignore.yaml` (or `.trivyignore.yml`) to the scanner. Trivy's default
   ignore file is the plain-text `.trivyignore` and the YAML variant is not

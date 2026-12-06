@@ -8,6 +8,8 @@
 # Tools:
 #   - actionlint  -- GitHub Actions workflow linter
 #   - shellcheck  -- shell script static analyzer (preinstalled on runner)
+#   - scripts/check_docs_build_parity.py -- python-docs-build.yml must keep
+#     the same build job and inputs as python-docs.yml
 #
 # Triggers on PRs and push to main. Uses path filters so unrelated docs-only
 # changes don't run the linters.
@@ -23,6 +25,7 @@ on:
       - 'workflow-templates/**'
       - '**/*.sh'
       - '**/*.bash'
+      - 'scripts/check_docs_build_parity.py'
       - '.github/workflows/self-test.yml'
   pull_request:
     paths:
@@ -30,6 +33,7 @@ on:
       - 'workflow-templates/**'
       - '**/*.sh'
       - '**/*.bash'
+      - 'scripts/check_docs_build_parity.py'
       - '.github/workflows/self-test.yml'
 
 concurrency:
@@ -134,6 +138,49 @@ jobs:
 
       - name: Check workflows match docs/python-versions.md
         run: scripts/check-python-versions.sh
+
+  # python-docs-build.yml is a build-only copy of python-docs.yml's build job,
+  # split out so callers granting only contents: read do not hit a startup
+  # failure on the deploy job's pages/id-token request. The two copies must not
+  # drift; this job fails when the build job or build inputs differ.
+  docs-build-parity:
+    name: Check python-docs-build.yml parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # #ASSUME: contents: read is sufficient; the job only checks out and parses
+    # two workflow files, no secrets, artifacts, or id-token needed.
+    # #VERIFY: revisit if a step is added that publishes results or comments.
+    permissions:
+      contents: read
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2  # v2.22.2
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: '3.12'
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+        with:
+          enable-cache: true
+
+      # pyyaml pinned exactly (SonarCloud S8544), matching shell-tests.yml.
+      # --no-build refuses sdists so no package setup script runs (SonarCloud
+      # S8541). --python pins the interpreter set up above: pyyaml 6.0.2 has
+      # wheels for 3.12 but none for 3.14, so a newer interpreter would leave
+      # no installable distribution.
+      - name: Compare build job and inputs
+        run: >-
+          uvx --python 3.12 --no-build --with 'pyyaml==6.0.2'
+          python scripts/check_docs_build_parity.py
 
   # Snyk self-tests moved out of the per-PR path. Snyk hosted tests are metered
   # (monthly cap), so they run weekly via snyk-weekly.yml, never on pull_request.

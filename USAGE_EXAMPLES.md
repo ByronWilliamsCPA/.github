@@ -175,11 +175,58 @@ jobs:
     uses: ByronWilliamsCPA/.github/.github/workflows/python-security-analysis.yml@d5cf99101d4150ae5832d154cb42993705a09e31 # v7.0.1
     if: github.event_name == 'pull_request'
 
-  # Documentation
+  # Documentation (build-only; see the Documentation section for Pages deploys)
+  docs:
+    uses: ByronWilliamsCPA/.github/.github/workflows/python-docs-build.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: read
+```
+
+---
+
+## Documentation
+
+Pick the docs workflow by what the caller grants. GitHub checks every called
+job's permissions against the caller's grant at startup, before any `if:` runs,
+so `python-docs.yml`'s deploy job (which requests `pages: write` and
+`id-token: write`) fails a `contents: read`-only caller at startup even with
+`deploy-to-pages: false`.
+
+### Build-only (PR checks, docs-only CI)
+
+```yaml
+jobs:
+  docs:
+    uses: ByronWilliamsCPA/.github/.github/workflows/python-docs-build.yml@<sha> # vX.Y.Z
+    permissions:
+      contents: read
+```
+
+### Build and deploy to GitHub Pages
+
+```yaml
+jobs:
   docs:
     uses: ByronWilliamsCPA/.github/.github/workflows/python-docs.yml@d5cf99101d4150ae5832d154cb42993705a09e31 # v7.0.1
-    if: github.ref == 'refs/heads/main'
+    with:
+      deploy-to-pages: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
 ```
+
+To move an existing build-only caller off `python-docs.yml`, make three edits:
+change the `uses:` file to `python-docs-build.yml`, delete `deploy-to-pages`
+from `with:` (the build-only file does not declare it, and GitHub fails a call
+that passes an undeclared input), and narrow the grant to `contents: read`.
+Callers that over-grant `pages: write` and `id-token: write` today keep
+working until they switch, but should trim the grant when they do.
+
+`python-docs-build.yml` first ships in the release that adds it (see
+`CHANGELOG.md`; expected v12.1.0). Inputs, outputs, and the full caller
+permission contract are in
+[docs/workflows/python-docs.md](docs/workflows/python-docs.md).
 
 ---
 
@@ -463,7 +510,8 @@ Workflow runs appear in **your repo's Actions tab**, not the `.github` repo.
 | `python-ci.yml` | Testing, linting, type checking | `CODECOV_TOKEN` (optional) |
 | `python-publish-pypi.yml` | Publish to PyPI | None (uses OIDC) |
 | `python-security-analysis.yml` | Security scanning | None |
-| `python-docs.yml` | Documentation build | None |
+| `python-docs-build.yml` | Documentation build only (`contents: read`) | None |
+| `python-docs.yml` | Documentation build and GitHub Pages deploy | None |
 | `python-codecov.yml` | Coverage reporting | `CODECOV_TOKEN` |
 | `python-release.yml` | Release automation | None |
 | `python-sonarcloud.yml` | SonarCloud analysis | `SONAR_TOKEN` |
