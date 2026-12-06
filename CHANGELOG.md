@@ -95,7 +95,8 @@ an immutable point tag; see `USAGE_EXAMPLES.md` for the pinning guidance.
   contract (a second job, a trigger other than `workflow_call`, a top-level
   permission, a build job requesting anything but exactly `contents: read`, a
   job-level `uses:`, or the `deploy-to-pages` input). Scalar types are
-  compared strictly (`true` is not `1`). The check is advisory: no
+  compared strictly (`true` is not `1`, and YAML 1.1 spellings such as `on`
+  or `yes` stay strings, as GitHub reads them). The check is advisory: no
   self-test job is a required status check. Covered by
   `tests/python/test_check_docs_build_parity.py`.
 - `python-container-revisit.yml`: new reusable workflow that holds container

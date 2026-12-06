@@ -173,8 +173,14 @@ jobs:
           enable-cache: true
 
       # pyyaml pinned exactly (SonarCloud S8544), matching shell-tests.yml.
+      # --no-build refuses sdists so no package setup script runs (SonarCloud
+      # S8541). --python pins the interpreter set up above: pyyaml 6.0.2 has
+      # wheels for 3.12 but none for 3.14, so a newer interpreter would leave
+      # no installable distribution.
       - name: Compare build job and inputs
-        run: uvx --with 'pyyaml==6.0.2' python scripts/check_docs_build_parity.py
+        run: >-
+          uvx --python 3.12 --no-build --with 'pyyaml==6.0.2'
+          python scripts/check_docs_build_parity.py
 
   # Snyk self-tests moved out of the per-PR path. Snyk hosted tests are metered
   # (monthly cap), so they run weekly via snyk-weekly.yml, never on pull_request.

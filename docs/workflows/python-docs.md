@@ -41,9 +41,16 @@ to `python-docs.yml` (for example family-logistics and fragrance-rater) keep
 working, because over-granting is not a startup failure, but they should
 switch to `python-docs-build.yml` and narrow to `contents: read`.
 
-To confirm a caller's grant passes validation, open its newest run with
-`gh run view <run-id> --json conclusion`: `startup_failure` means the grant is
-too narrow for the file it references; any run that started has passed.
+To confirm a caller passes startup validation, check its newest run with
+`gh run view <run-id> --json conclusion`. Any run that started has passed
+startup validation, grant included. A `startup_failure` means GitHub rejected
+the run before any job started, and a too-narrow grant is only one cause.
+Others include a `uses:` reference GitHub cannot resolve and an undeclared
+input, such as passing `deploy-to-pages` to `python-docs-build.yml`. A
+startup failure has no jobs, so `gh run view <run-id>` prints only a generic
+"workflow file issue" line and the run URL. Open that page (or run
+`gh run view <run-id> --web`) and read the error shown at the top to find the
+actual cause.
 
 ## Inputs
 
@@ -114,14 +121,17 @@ permission added to both build jobs in lockstep therefore still fails.
 
 The comparison runs on parsed YAML, so comments, key order, quote style, and
 flow vs block style do not matter. Scalar types and string contents are
-compared exactly: `true` vs `1`, `15` vs `"15"`, whitespace inside a `${{ }}`
-expression or a `run:` script, and single-line vs block-scalar `run:` all
-count as drift. Apply formatting edits to both files.
+compared exactly: `true` vs `1`, `true` vs `on` (booleans follow YAML 1.2,
+as in GitHub's parser, so `on`, `yes`, and `off` are strings), `15` vs
+`"15"`, whitespace inside a `${{ }}` expression or a `run:` script, and
+single-line vs block-scalar `run:` all count as drift. Apply formatting edits
+to both files.
 
 The check is advisory. No `self-test.yml` job is a required status check
 (the same holds for its actionlint job), so a red parity check does not block
 a merge by itself; treat it as blocking in review. Run it locally with:
 
 ```bash
-uvx --with 'pyyaml==6.0.2' python scripts/check_docs_build_parity.py
+uvx --python 3.12 --no-build --with 'pyyaml==6.0.2' \
+  python scripts/check_docs_build_parity.py
 ```

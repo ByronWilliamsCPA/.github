@@ -16,14 +16,17 @@ parity guard fails when the two copies drift. Covered here:
    exactly one job requesting exactly `contents: read` (even when both
    copies are widened in lockstep), no job-level `uses:`, only the
    workflow_call trigger, and a `state` workflow_call output wired to the job
-7. Unreadable or malformed inputs exit 2
+7. Unreadable or malformed inputs exit 2, including a non-mapping
+   workflow_call, inputs block, or input definition
 8. Workflow-level keys (env, defaults, concurrency) drift on either side
-9. Type-strict comparison: bool vs int and int vs float count as drift
+9. Type-strict comparison: bool vs int and int vs float count as drift, and
+   YAML 1.1 booleans (on, yes, off) load as strings, as GitHub reads them
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -343,10 +346,66 @@ def test_malformed_yaml_exits_2(tmp_path: Path) -> None:
     assert run(DOCS_YML, bad) == 2
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(b'x: "\x07"\n', id="control-character"),
+        pytest.param(b"x: \xff\xfe\n", id="invalid-utf-8"),
+    ],
+)
+def test_unreadable_text_exits_2(
+    tmp_path: Path, payload: bytes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "bad.yml"
+    bad.write_bytes(b"on:\n  workflow_call:\njobs:\n  build: {}\n" + payload)
+    assert run(bad, BUILD_YML) == 2
+    assert "::error::" in capsys.readouterr().out
+
+
 def test_missing_build_job_exits_2(tmp_path: Path) -> None:
     bad = tmp_path / "nobuild.yml"
     bad.write_text("on:\n  workflow_call: {}\njobs:\n  other: {}\n", encoding="utf-8")
     assert run(DOCS_YML, bad) == 2
+
+
+@pytest.mark.parametrize(
+    "call_body",
+    [
+        "  workflow_call: invalid\n",
+        "  workflow_call:\n    inputs: invalid\n",
+        "  workflow_call:\n    inputs: []\n",
+        "  workflow_call:\n    inputs: [python-version]\n",
+        "  workflow_call:\n    inputs:\n      python-version: invalid\n",
+    ],
+    ids=["call-string", "inputs-string", "inputs-empty-list", "inputs-list", "def"],
+)
+@pytest.mark.parametrize("side", ["build", "docs"])
+def test_non_mapping_workflow_call_shape_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], call_body: str, side: str
+) -> None:
+    """A wrongly shaped workflow_call is unreadable input (2), not a crash."""
+    bad = tmp_path / "shape.yml"
+    bad.write_text(f"on:\n{call_body}jobs:\n  build: {{}}\n", encoding="utf-8")
+    docs, build = (DOCS_YML, bad) if side == "build" else (bad, BUILD_YML)
+    assert run(docs, build) == 2
+    assert "::error::" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "call_body",
+    ["  workflow_call:\n", "  workflow_call:\n    inputs:\n"],
+    ids=["no-inputs-key", "null-inputs"],
+)
+def test_absent_inputs_stay_valid(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], call_body: str
+) -> None:
+    """Absent or null `inputs:` is valid: the pair is compared, not rejected."""
+    bare = tmp_path / "bare.yml"
+    bare.write_text(f"on:\n{call_body}jobs:\n  build: {{}}\n", encoding="utf-8")
+    # Exit 1 from the build-only contract (no permissions: {}, no state
+    # output), never exit 2 from an input-shape error.
+    assert run(bare, bare) == 1
+    assert "not a mapping" not in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------
@@ -458,11 +517,48 @@ def test_same_top_level_env_on_both_sides_passes(tmp_path: Path) -> None:
         ("enable-cache: true", "enable-cache: 1"),
         ("fetch-depth: 0  #", "fetch-depth: false  #"),
         ("retention-days: 7", "retention-days: 7.0"),
+        # YAML 1.1 booleans: PyYAML's default loader reads these as True/False,
+        # but GitHub Actions reads them as the strings "on", "yes", "off".
+        ("enable-cache: true", "enable-cache: on"),
+        ("enable-cache: true", "enable-cache: yes"),
+        ("enable-cache: true", "enable-cache: ON"),
+        ("fetch-depth: 0  #", "fetch-depth: off  #"),
     ],
 )
 def test_scalar_type_change_fails(tmp_path: Path, old: str, new: str) -> None:
     build = copy_with(tmp_path, BUILD_YML, old, new)
     assert run(DOCS_YML, build) == 1
+
+
+def test_yaml_1_2_bool_spelling_change_passes(tmp_path: Path) -> None:
+    """`True` and `true` are the same YAML 1.2 core boolean for GitHub too."""
+    build = copy_with(tmp_path, BUILD_YML, "enable-cache: true", "enable-cache: True")
+    assert run(DOCS_YML, build) == 0
+
+
+def test_loader_uses_yaml_1_2_booleans(tmp_path: Path) -> None:
+    path = tmp_path / "bools.yml"
+    path.write_text(
+        "on:\n  workflow_call:\na: on\nb: yes\nc: NO\nd: Off\ne: true\nf: FALSE\n",
+        encoding="utf-8",
+    )
+    doc = parity.load_workflow(path)
+    assert doc["a"] == "on"
+    assert doc["b"] == "yes"
+    assert doc["c"] == "NO"
+    assert doc["d"] == "Off"
+    assert doc["e"] is True
+    assert doc["f"] is False
+    # The trigger key stays the string "on", as GitHub reads it.
+    assert "on" in doc
+    assert True not in doc
+
+
+def test_triggers_of_accepts_either_on_spelling() -> None:
+    call: dict[str, Any] = {"workflow_call": None}
+    yaml_1_1_doc: dict[Any, Any] = {True: call}
+    assert parity.triggers_of({"on": call}) == call
+    assert parity.triggers_of(yaml_1_1_doc) == call
 
 
 def test_typed_distinguishes_bool_int_float() -> None:
