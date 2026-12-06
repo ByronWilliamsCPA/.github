@@ -76,8 +76,8 @@ jobs:
         # drill into scripts/, and confirm scripts/check_licenses.py (today)
         # and scripts/check_docs_build_parity.py (after #311) show non-zero
         # coverage. In the scan step log, the Python coverage sensor should
-        # report parsing coverage.xml with no "Cannot resolve" file path
-        # warnings; such a warning names a filename that did not map.
+        # report parsing coverage.xml with no "Cannot resolve" file path errors
+        # (logged at ERROR level); each one names a filename that did not map.
         run: >-
           uvx --no-build --python 3.12
           --with 'pytest==9.0.3'
