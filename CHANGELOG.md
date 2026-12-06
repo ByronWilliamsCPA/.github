@@ -68,6 +68,36 @@ an immutable point tag; see `USAGE_EXAMPLES.md` for the pinning guidance.
 
 ### Added
 
+- `python-docs-build.yml`: new build-only reusable workflow for MkDocs
+  documentation. It runs the same build job as `python-docs.yml` (docstring
+  coverage, `mkdocs build --strict`, `documentation-site` artifact upload),
+  accepts the same inputs except `deploy-to-pages`, and exposes the detected
+  repo `state` as a `workflow_call` output. It exists because GitHub validates
+  every called job's permissions against the caller's grant at startup,
+  regardless of `if:`: `python-docs.yml`'s deploy job requests `pages: write`
+  and `id-token: write`, so build-only callers granting just `contents: read`
+  hit a zero-job `startup_failure` on every run. Deploying callers keep
+  `python-docs.yml` and grant `contents: read`, `pages: write`, and
+  `id-token: write`. `python-docs.yml` is unchanged.
+  - **Migrating a build-only caller** takes three edits: change the `uses:`
+    file to `python-docs-build.yml`, delete `deploy-to-pages` from `with:`
+    (the new file does not declare it, and GitHub fails a call that passes an
+    undeclared input), and narrow the grant to `contents: read`.
+  - Build-only callers that currently grant `pages: write` and
+    `id-token: write` to `python-docs.yml` (for example family-logistics and
+    fragrance-rater) keep working, because over-granting is not a startup
+    failure, but should switch to `python-docs-build.yml` and narrow to
+    `contents: read`.
+- `scripts/check_docs_build_parity.py`, run by `self-test.yml`: fails when the
+  build job, build inputs, declared secrets, or workflow-level keys (`env`,
+  `defaults`, `concurrency`, `permissions`) in `python-docs-build.yml` drift
+  from `python-docs.yml`, and when `python-docs-build.yml` breaks its own
+  contract (a second job, a trigger other than `workflow_call`, a top-level
+  permission, a build job requesting anything but exactly `contents: read`, a
+  job-level `uses:`, or the `deploy-to-pages` input). Scalar types are
+  compared strictly (`true` is not `1`). The check is advisory: no
+  self-test job is a required status check. Covered by
+  `tests/python/test_check_docs_build_parity.py`.
 - `python-container-revisit.yml`: new reusable workflow that holds container
   CVEs with no upstream fix to a revisit deadline. It scans at full scope on the
   weekly schedule and maintains one tracker issue where each unfixed CVE carries
