@@ -92,6 +92,19 @@ an immutable point tag; see `USAGE_EXAMPLES.md` for the pinning guidance.
 
 ### Fixed
 
+- `sonarcloud.yml` (this repo's own analysis): SonarCloud now sees real Python
+  coverage. The job runs the `tests/python` suite under pytest-cov (`uvx
+  --no-build`, pinned `pytest`, `pyyaml`, `pytest-cov`, and `coverage`) before
+  the scan, and `sonar-project.properties` imports the result through
+  `sonar.python.coverage.reportPaths=coverage.xml`. Previously no report was
+  imported, so any PR adding a Python script showed 0.0% new-code coverage
+  and failed the quality gate however well tested it was. A new `.coveragerc`
+  sets `relative_files = True` so report filenames are repo-relative
+  (`scripts/<name>.py`). `tests/` is now indexed through `sonar.tests` and
+  excluded from the main source set, so test code no longer counts as source.
+  The test step needs no secrets and also runs on fork PRs, where the scan
+  itself is skipped; a failing test fails the job. The header comment claiming
+  "no Python configuration required" is corrected.
 - `python-container-security.yml`: the Trivy steps now pass a detected
   `.trivyignore.yaml` (or `.trivyignore.yml`) to the scanner. Trivy's default
   ignore file is the plain-text `.trivyignore` and the YAML variant is not

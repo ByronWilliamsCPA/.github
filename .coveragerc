@@ -1,0 +1,27 @@
+# Coverage.py configuration for the tests/python suite.
+#
+# Consumed by .github/workflows/sonarcloud.yml, which runs pytest with
+# pytest-cov and hands coverage.xml to SonarCloud
+# (sonar.python.coverage.reportPaths in sonar-project.properties).
+#
+# relative_files = True makes coverage.xml record filenames relative to the
+# repository root instead of the runner's absolute checkout path. SonarCloud
+# resolves report paths against the project base directory, so absolute runner
+# paths would match no indexed file and new code coverage would read 0.0%.
+#
+# source is the repository root, not scripts/: with source = scripts the XML
+# filenames become relative to scripts/ (check_licenses.py rather than
+# scripts/check_licenses.py), which leaves Sonar to resolve them through the
+# <source> element. Measuring from the root keeps every filename a plain
+# repo-relative path (scripts/<name>.py). tests/ is omitted so the suite does
+# not report coverage of itself.
+
+[run]
+source = .
+omit =
+    tests/*
+relative_files = True
+branch = True
+
+[xml]
+output = coverage.xml
