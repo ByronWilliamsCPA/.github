@@ -35,10 +35,14 @@
 #   byte-for-byte copies; they apply equally to callers of this file.
 # #VERIFY: after changing permissions here or in a caller, confirm with:
 #   gh run list -R ByronWilliamsCPA/<repo> --workflow=<caller-file>.yml
-#   then gh run view <run-id> --json conclusion on the newest run:
-#   "startup_failure" means the caller's grant is insufficient (or the caller
-#   still references python-docs.yml with only contents: read); any run that
-#   started confirms the grant passed validation.
+#   then gh run view <run-id> --json conclusion on the newest run.
+#   "startup_failure" means GitHub rejected the run before any job started;
+#   causes include a too-narrow grant, a uses: reference GitHub cannot
+#   resolve, and an undeclared input (e.g. deploy-to-pages passed to
+#   python-docs-build.yml). gh run view <run-id> prints only a generic
+#   "workflow file issue" line for such runs, so open the run page
+#   (gh run view <run-id> --web) to read the actual error. Any run that
+#   started has passed startup validation.
 # #EDGE: migrating a build-only caller from python-docs.yml takes three edits:
 #   change the uses: file to python-docs-build.yml, delete deploy-to-pages
 #   from with: (this file does not declare it, and GitHub fails a call that
@@ -140,24 +144,24 @@ jobs:
         id: detect
         run: |
           if [ ! -f pyproject.toml ]; then
-            echo "state=skip" >> $GITHUB_OUTPUT
+            echo "state=skip" >> "$GITHUB_OUTPUT"
             echo "::notice::No pyproject.toml found at repo root; documentation build will be skipped. Remove the python-docs.yml caller from this repo if it does not need documentation."
           elif [ -f poetry.lock ] || grep -qE '^\[tool\.poetry(\.|])' pyproject.toml; then
-            echo "state=poetry-not-supported" >> $GITHUB_OUTPUT
+            echo "state=poetry-not-supported" >> "$GITHUB_OUTPUT"
             echo "::error::This repo uses Poetry. The python-docs.yml reusable workflow is uv-only by org policy. Convert this repo to uv before re-enabling documentation builds."
             exit 1
           elif [ -f uv.lock ]; then
-            echo "state=uv-locked" >> $GITHUB_OUTPUT
+            echo "state=uv-locked" >> "$GITHUB_OUTPUT"
             echo "Detected: uv with lockfile"
           else
-            echo "state=uv-no-lock" >> $GITHUB_OUTPUT
+            echo "state=uv-no-lock" >> "$GITHUB_OUTPUT"
             echo "Detected: uv without lockfile (PEP 621 pyproject.toml only); will sync without --frozen"
           fi
         shell: bash
 
       - name: Install dependencies (uv with lockfile)
         if: steps.detect.outputs.state == 'uv-locked'
-        run: uv sync --all-extras --frozen $NO_BUILD_FLAG  # NOSONAR(S8541): --no-build is opt-out via `no-build` workflow input
+        run: uv sync --all-extras --frozen ${NO_BUILD_FLAG:+"$NO_BUILD_FLAG"}  # NOSONAR(S8541): --no-build is opt-out via `no-build` workflow input
         shell: bash
 
       # SonarCloud cannot follow the $NO_BUILD_FLAG env-var indirection, and by design no
@@ -165,15 +169,17 @@ jobs:
       # rationale; the uv-locked install step above keeps the literal --frozen visible.
       - name: Install dependencies (uv without lockfile)
         if: steps.detect.outputs.state == 'uv-no-lock'
-        run: uv sync --all-extras $NO_BUILD_FLAG  # NOSONAR(S8541,S8544): --no-build opt-out via `no-build` input; no uv.lock by design on this path
+        run: uv sync --all-extras ${NO_BUILD_FLAG:+"$NO_BUILD_FLAG"}  # NOSONAR(S8541,S8544): --no-build opt-out via `no-build` input; no uv.lock by design on this path
         shell: bash
 
       - name: Skip notice (no pyproject.toml)
         if: steps.detect.outputs.state == 'skip'
         run: |
-          echo "## Documentation Build Skipped" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "No pyproject.toml at repo root, nothing to build." >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Documentation Build Skipped"
+            echo ""
+            echo "No pyproject.toml at repo root, nothing to build."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The install step above (uv-locked or uv-no-lock) guaranteed uv.lock exists, so
       # literal --frozen here is safe on both detect-state branches. Single-line run:
@@ -184,12 +190,12 @@ jobs:
         env:
           SRC_DIR: ${{ inputs.source-directory }}
           DOCSTRING_THRESHOLD: ${{ inputs.docstring-threshold }}
-        run: uv run --frozen $NO_BUILD_FLAG interrogate "$SRC_DIR" --fail-under="$DOCSTRING_THRESHOLD" --verbose || echo "Docstring coverage below threshold"  # NOSONAR(S8541): --no-build is opt-out via `no-build` workflow input
+        run: uv run --frozen ${NO_BUILD_FLAG:+"$NO_BUILD_FLAG"} interrogate "$SRC_DIR" --fail-under="$DOCSTRING_THRESHOLD" --verbose || echo "Docstring coverage below threshold"  # NOSONAR(S8541): --no-build is opt-out via `no-build` workflow input
         shell: bash
 
       - name: Build MkDocs site
         if: steps.detect.outputs.state == 'uv-locked' || steps.detect.outputs.state == 'uv-no-lock'
-        run: uv run --frozen $NO_BUILD_FLAG mkdocs build --strict --verbose  # NOSONAR(S8541): --no-build is opt-out via `no-build` workflow input
+        run: uv run --frozen ${NO_BUILD_FLAG:+"$NO_BUILD_FLAG"} mkdocs build --strict --verbose  # NOSONAR(S8541): --no-build is opt-out via `no-build` workflow input
         shell: bash
 
       - name: Upload documentation artifacts

@@ -78,7 +78,9 @@ an immutable point tag; see `USAGE_EXAMPLES.md` for the pinning guidance.
   and `id-token: write`, so build-only callers granting just `contents: read`
   hit a zero-job `startup_failure` on every run. Deploying callers keep
   `python-docs.yml` and grant `contents: read`, `pages: write`, and
-  `id-token: write`. `python-docs.yml` is unchanged.
+  `id-token: write`. `python-docs.yml` changes only by the
+  behaviour-preserving shell quoting listed under Fixed, shared with the new
+  file.
   - **Migrating a build-only caller** takes three edits: change the `uses:`
     file to `python-docs-build.yml`, delete `deploy-to-pages` from `with:`
     (the new file does not declare it, and GitHub fails a call that passes an
@@ -136,6 +138,14 @@ an immutable point tag; see `USAGE_EXAMPLES.md` for the pinning guidance.
   The test step needs no secrets and also runs on fork PRs, where the scan
   itself is skipped; a failing test fails the job. The header comment claiming
   "no Python configuration required" is corrected.
+- `python-docs.yml` and `python-docs-build.yml`: shellcheck hygiene in the
+  build job's `run:` blocks, applied to both files in lockstep. Redirects to
+  `$GITHUB_OUTPUT` and `$GITHUB_STEP_SUMMARY` are quoted, the skip-notice
+  step groups its three summary lines into one `{ ...; } >>` redirect, and
+  `$NO_BUILD_FLAG` expands as `${NO_BUILD_FLAG:+"$NO_BUILD_FLAG"}`, which
+  passes `--no-build` when the `no-build` input is true and no argument at
+  all when it is false, exactly as the unquoted form did. Behaviour is
+  unchanged for callers, deploying ones included.
 - `python-container-security.yml`: the Trivy steps now pass a detected
   `.trivyignore.yaml` (or `.trivyignore.yml`) to the scanner. Trivy's default
   ignore file is the plain-text `.trivyignore` and the YAML variant is not
