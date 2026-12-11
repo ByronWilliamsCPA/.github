@@ -29,7 +29,7 @@
 # COST PROFILE:
 #   Average duration: 2-5 minutes (capped by --max-turns 30 and
 #   timeout-minutes: 15)
-#   Model: Sonnet 4.6 (repo default tier per .claude/CLAUDE.md)
+#   Model: Sonnet 5.5 (Tier 0 triage; pinned in claude_args below)
 # ============================================================================
 name: Claude Baseline Review
 
@@ -281,5 +281,5 @@ jobs:
           # prompt-constrained to comment-only.
           claude_args: |
             --max-turns 30
-            --model claude-sonnet-4-6
+            --model claude-sonnet-5-5
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(gh api repos/*/git/ref/tags/*),Bash(gh api repos/*/git/tags/*),Bash(gh label create needs-deep-review*)"
